@@ -6,7 +6,7 @@ RUN apt-get update && apt-get install -y ghostscript && rm -rf /var/lib/apt/list
 # Set working directory
 WORKDIR /usr/src/app
 
-# Copy package.json files
+# Copy package files
 COPY package.json package-lock.json ./
 COPY backend/package.json ./backend/
 COPY database/package.json ./database/
@@ -15,16 +15,19 @@ COPY frontend/package.json ./frontend/
 # Install dependencies
 RUN npm ci
 
-# Copy the rest of the application
+# Copy the application
 COPY . .
 
 # Generate Prisma Client
 WORKDIR /usr/src/app/database
 RUN npx prisma generate
 
-# Expose backend port
+# Build the backend
 WORKDIR /usr/src/app/backend
+RUN npm run build
+
+# Expose backend port
 EXPOSE 8080
 
-# Start backend server
-CMD ["npm", "run", "start"]
+# Start backend
+CMD ["npm", "start"]
