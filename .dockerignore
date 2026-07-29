@@ -1,0 +1,9 @@
+node_modules
+npm-debug.log
+.next
+backend/storage
+backend/uploads
+database/dev.db
+.env
+.env.local
+.vercel
