@@ -22,6 +22,9 @@ COPY . .
 WORKDIR /usr/src/app/database
 RUN npx prisma generate
 
+# ✅ ADD THIS LINE
+RUN npm run build
+
 # Build the backend
 WORKDIR /usr/src/app/backend
 RUN npm run build
