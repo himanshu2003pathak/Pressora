@@ -5,6 +5,7 @@ interface OrchestratorOptions {
   targetSizeBytes: number;
   maxIterations?: number;
   mimeType: string;
+  forceAggressive?: boolean;
 }
 
 interface OrchestratorResult {
@@ -16,6 +17,63 @@ interface OrchestratorResult {
 }
 
 /**
+ * Compresses document respecting a minimum quality floor (target DPI).
+ */
+export async function orchestrateTargetQuality(
+  inputBuffer: ArrayBuffer,
+  options: {
+    targetDpi: number;
+    mimeType: string;
+    stripMetadata?: boolean;
+    subsetFonts?: boolean;
+  }
+): Promise<OrchestratorResult> {
+  const { targetDpi, mimeType, stripMetadata = true, subsetFonts = true } = options;
+
+  if (mimeType === 'application/pdf') {
+    const { pdfCompress } = await import('./pdf');
+    const resolution = targetDpi <= 100 ? 'screen' : targetDpi <= 180 ? 'ebook' : 'prepress';
+    const compressed = await pdfCompress(inputBuffer, {
+      imageQuality: targetDpi,
+      resolution,
+      stripMetadata,
+      subsetFonts,
+    });
+
+    return {
+      buffer: compressed,
+      iterations: 1,
+      finalQuality: targetDpi,
+      metTarget: true,
+      message: `Preserved quality at ${targetDpi} DPI floor with optimized streams.`,
+    };
+  }
+
+  if (mimeType === 'image/jpeg' || mimeType === 'image/png') {
+    const { imageCompress } = await import('./images');
+    const format = mimeType === 'image/png' ? 'png' : 'jpeg';
+    const quality = Math.min(95, Math.max(30, Math.round((targetDpi / 300) * 85)));
+    const compressed = await imageCompress(inputBuffer, {
+      jpegQuality: quality,
+      format,
+    });
+    return {
+      buffer: compressed,
+      iterations: 1,
+      finalQuality: quality,
+      metTarget: true,
+      message: `Compressed image maintaining quality floor at ${targetDpi} DPI.`,
+    };
+  }
+
+  return {
+    buffer: new Uint8Array(inputBuffer),
+    iterations: 1,
+    metTarget: true,
+  };
+}
+
+/**
  * Uses a binary search algorithm to find the optimal compression settings 
  * to hit a target file size.
  */
@@ -23,16 +81,17 @@ export async function orchestrateTargetSize(
   inputBuffer: ArrayBuffer,
   options: OrchestratorOptions
 ): Promise<OrchestratorResult> {
-  const { targetSizeBytes, mimeType, maxIterations = 5 } = options;
+  const { targetSizeBytes, mimeType, maxIterations = 5, forceAggressive = false } = options;
 
   if (mimeType === 'application/pdf') {
     const { pdfCompress } = await import('./pdf');
-    let minQ = 72; // Minimum readable DPI (Screen standard)
+    let minQ = forceAggressive ? 20 : 72; // If aggressive, allow deeper downsampling immediately
     let maxQ = 600; // Max printing DPI
     let bestBuffer: Uint8Array | null = null;
     let bestQ = 72;
     let iterations = 0;
     let lastResult: Uint8Array | null = null;
+    const initialResolution = forceAggressive ? 'screen' : 'prepress';
 
     // PDF image downsampling is highly sensitive to DPI. 
     // 10 iterations gives us ~1 DPI precision over a 528 DPI range.
@@ -44,7 +103,7 @@ export async function orchestrateTargetSize(
       
       const compressed = await pdfCompress(inputBuffer, { 
         imageQuality: midQ,
-        resolution: 'prepress'
+        resolution: initialResolution
       });
 
       const size = compressed.byteLength;

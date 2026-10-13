@@ -4,15 +4,33 @@ import React, { useEffect, useState } from 'react';
 import styles from '../page.module.css';
 import { useAuth } from '../context/AuthContext';
 import { useSession } from 'next-auth/react';
+import { 
+  FileText, 
+  Download, 
+  HardDrive, 
+  Lightbulb, 
+  Clock
+} from 'lucide-react';
 
 const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL || 'http://localhost:8080';
+
+interface HistoryDocument {
+  id: string;
+  originalName: string;
+  originalSize: number;
+  compressedSize: number;
+  compressionRatio: number;
+  downloadUrl?: string;
+  createdAt: string;
+  [key: string]: unknown;
+}
 
 export default function Sidebar() {
   const { openAuthModal } = useAuth();
   const { data: session } = useSession();
-  const [documents, setDocuments] = useState<any[]>([]);
+  const [documents, setDocuments] = useState<HistoryDocument[]>([]);
 
-  // Simple poll/fetch for documents
+  // Fetch user's documents if logged in
   useEffect(() => {
     if (session?.user) {
       fetch('/api/documents')
@@ -34,56 +52,106 @@ export default function Sidebar() {
     return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
   };
 
-  const totalSavedBytes = documents.reduce((acc, doc) => acc + (doc.originalSize - doc.achievedSize), 0);
+  const totalSavedBytes = documents.reduce((acc, doc) => acc + Math.max(0, doc.originalSize - doc.achievedSize), 0);
   const totalSaved = formatBytes(totalSavedBytes);
   const [savedValue, savedUnit] = totalSaved.split(' ');
 
   return (
     <aside className={styles.sidebar}>
-      <div className={`glass-panel ${styles.sidebarWidget}`}>
-        <h3 className={styles.widgetTitle}>{session?.user ? 'My Documents' : 'Recent Compressions'}</h3>
+      {/* Total Space Saved Card */}
+      <div className={styles.sidebarCard}>
+        <div className={styles.sidebarCardHeader}>
+          <div className={styles.sidebarHeaderIcon}>
+            <HardDrive size={18} />
+          </div>
+          <h3 className={styles.sidebarTitle}>Storage Recovered</h3>
+        </div>
+
+        <div className={styles.statsValueContainer}>
+          <span className={styles.statsMainNumber}>{savedValue || '0'}</span>
+          <span className={styles.statsUnitLabel}>{savedUnit || 'MB'}</span>
+        </div>
+        <p className={styles.statsSubtext}>
+          Across {documents.length} {documents.length === 1 ? 'document' : 'documents'} processed
+        </p>
+      </div>
+
+      {/* Recent Compressions / User Document History */}
+      <div className={styles.sidebarCard}>
+        <div className={styles.sidebarCardHeader}>
+          <div className={styles.sidebarHeaderIcon}>
+            <Clock size={18} />
+          </div>
+          <h3 className={styles.sidebarTitle}>
+            {session?.user ? 'Document History' : 'Recent Compressions'}
+          </h3>
+        </div>
+
         {session?.user ? (
-          <ul className={styles.recentList}>
+          <ul className={styles.recentDocList}>
             {documents.length === 0 ? (
-              <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', textAlign: 'center' }}>No documents yet.</p>
-            ) : documents.map(doc => (
-              <li key={doc.id} className={styles.recentItem}>
-                <div className={styles.recentIcon}>{doc.mimeType?.includes('pdf') ? '📄' : '🖼️'}</div>
-                <div className={styles.recentInfo}>
-                  <div className={styles.recentName}>{doc.filename}</div>
-                  <div className={styles.recentMeta}>Saved {formatBytes(doc.originalSize - doc.achievedSize)}</div>
-                </div>
-                <a href={`${BACKEND_URL}/api/documents/${doc.id}/download`} className={styles.downloadBtn} title="Download" download>
-                  <svg width="20" height="20" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>
-                </a>
+              <li className={styles.emptyHistoryState}>
+                <p>No documents compressed yet.</p>
+                <span className={styles.emptyHistoryHint}>Your processed files will appear here.</span>
               </li>
-            ))}
+            ) : (
+              documents.map(doc => {
+                const saved = Math.max(0, doc.originalSize - doc.achievedSize);
+                return (
+                  <li key={doc.id} className={styles.recentDocItem}>
+                    <div className={styles.recentDocIconBadge}>
+                      <FileText size={16} />
+                    </div>
+                    <div className={styles.recentDocInfo}>
+                      <div className={styles.recentDocName} title={doc.filename}>
+                        {doc.filename}
+                      </div>
+                      <div className={styles.recentDocMeta}>
+                        Saved {formatBytes(saved)}
+                      </div>
+                    </div>
+                    <a 
+                      href={`${BACKEND_URL}/api/documents/${doc.id}/download`} 
+                      className={styles.sidebarDownloadBtn} 
+                      title="Download file" 
+                      download
+                    >
+                      <Download size={15} />
+                    </a>
+                  </li>
+                );
+              })
+            )}
           </ul>
         ) : (
-          <div style={{ textAlign: 'center', padding: '1rem 0' }}>
-            <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', marginBottom: '1rem' }}>
-              Sign in to save your compression history across devices.
+          <div className={styles.unauthHistoryCard}>
+            <p className={styles.unauthText}>
+              Sign in to retain compression history and download links across sessions.
             </p>
-            <button className="btn-secondary" onClick={openAuthModal} style={{ width: '100%', padding: '8px' }}>
-              Sign In
+            <button 
+              className="btn-secondary" 
+              onClick={openAuthModal}
+              style={{ width: '100%', fontSize: '0.85rem', padding: '8px 12px' }}
+              type="button"
+            >
+              <span>Sign In to Sync History</span>
             </button>
           </div>
         )}
       </div>
 
-      <div className={`glass-panel ${styles.sidebarWidget}`}>
-        <h3 className={styles.widgetTitle}>Total Space Saved</h3>
-        <div className={styles.statsDisplay}>
-          <span className={styles.statsBig}>{savedValue || '0'}</span>
-          <span className={styles.statsUnit}>{savedUnit || 'MB'}</span>
+      {/* Productivity & Best Practice Tip */}
+      <div className={styles.sidebarCard}>
+        <div className={styles.sidebarCardHeader}>
+          <div className={styles.sidebarHeaderIcon}>
+            <Lightbulb size={18} />
+          </div>
+          <h3 className={styles.sidebarTitle}>Smart Guidance</h3>
         </div>
-        <p className={styles.statsSub}>Across {documents.length} files</p>
-      </div>
-
-      <div className={`glass-panel ${styles.sidebarWidget}`}>
-        <h3 className={styles.widgetTitle}>Smart Tips</h3>
-        <div className={styles.tipCard}>
-          <p><strong>Images:</strong> Setting JPEG quality to ~75% usually cuts file size by half with no visible difference.</p>
+        <div className={styles.tipCardContent}>
+          <p className={styles.tipCardText}>
+            <strong>Target Size vs Quality:</strong> Setting a strict target size uses binary search to retain the highest possible DPI that still passes your boundary.
+          </p>
         </div>
       </div>
     </aside>

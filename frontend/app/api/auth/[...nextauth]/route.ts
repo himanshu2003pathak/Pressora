@@ -44,7 +44,7 @@ const handler = NextAuth({
     strategy: "jwt",
   },
   callbacks: {
-    async signIn({ user, account, profile }) {
+    async signIn({ user, account }) {
       if (account?.provider === "google") {
         if (!user.email) return false;
         // Check if user exists
@@ -75,9 +75,9 @@ const handler = NextAuth({
     async session({ session, token }) {
       if (session.user && token.sub) {
         // Expose user ID in session
-        (session.user as any).id = token.sub
+        (session.user as { id?: string }).id = token.sub;
       }
-      return session
+      return session;
     }
   },
   pages: {

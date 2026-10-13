@@ -12,6 +12,8 @@ interface PdfCompressOptions {
   imageQuality?: number;
   resolution?: string;
   stripMetadata?: boolean;
+  subsetFonts?: boolean;
+  jpegQuality?: number;
 }
 
 export async function pdfCompress(
@@ -20,6 +22,7 @@ export async function pdfCompress(
 ): Promise<Uint8Array> {
   const quality = options.imageQuality || 100;
   const resolution = options.resolution || 'default';
+  const subsetFonts = options.subsetFonts !== false;
 
   // First, run structural compression
   const structurallyCompressed = await structuralCompress(fileBuffer, {
@@ -66,7 +69,7 @@ export async function pdfCompress(
       `-dPDFSETTINGS=/${resolution}`,
 
       '-dEmbedAllFonts=true',
-      '-dSubsetFonts=true',
+      `-dSubsetFonts=${subsetFonts}`,
       '-dAutoRotatePages=/None',
 
       '-dDownsampleColorImages=true',

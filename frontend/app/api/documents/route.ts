@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { prisma } from 'database';
 
-export async function GET(request: Request) {
+export async function GET() {
   try {
     const session = await getServerSession();
     if (!session?.user?.email) {
@@ -24,7 +24,7 @@ export async function GET(request: Request) {
     });
 
     return NextResponse.json({ documents });
-  } catch (error) {
+  } catch {
     return NextResponse.json({ error: 'Failed to fetch documents' }, { status: 500 });
   }
 }

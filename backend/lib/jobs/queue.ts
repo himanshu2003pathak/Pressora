@@ -8,6 +8,9 @@ export interface Job {
   originalSize: number;
   achievedSize?: number;
   fileBase64?: string;
+  filePath?: string;
+  filename?: string;
+  downloadUrl?: string;
   outputType?: string;
   error?: string;
   createdAt: number;
@@ -39,5 +42,14 @@ export function updateJob(id: string, updates: Partial<Job>) {
   const job = jobs.get(id);
   if (job) {
     Object.assign(job, updates);
+  }
+}
+
+export function cleanupExpiredJobs(maxAgeMs: number = 3600000) {
+  const now = Date.now();
+  for (const [id, job] of jobs.entries()) {
+    if (now - job.createdAt > maxAgeMs) {
+      jobs.delete(id);
+    }
   }
 }

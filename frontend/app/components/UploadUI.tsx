@@ -3,6 +3,19 @@
 import React, { useState, useRef } from 'react';
 import { useSession } from 'next-auth/react';
 import styles from '../page.module.css';
+import { 
+  UploadCloud, 
+  FileText, 
+  X, 
+  Download, 
+  RefreshCw, 
+  CheckCircle2, 
+  AlertCircle, 
+  ArrowRight,
+  Eye,
+  EyeOff,
+  Zap
+} from 'lucide-react';
 
 const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL || 'http://localhost:8080';
 
@@ -26,11 +39,13 @@ export default function UploadUI() {
   const [isCompressing, setIsCompressing] = useState(false);
   const [jobProgress, setJobProgress] = useState(0);
   const [jobStatusText, setJobStatusText] = useState('');
+  const [showPreview, setShowPreview] = useState(false);
   
   const [result, setResult] = useState<{ 
     achievedSize: number; 
     originalSize: number; 
     fileBase64: string; 
+    downloadUrl?: string;
     iterations: number;
     metTarget?: boolean;
     message?: string;
@@ -92,6 +107,7 @@ export default function UploadUI() {
           originalSize: data.originalSize,
           achievedSize: data.achievedSize,
           fileBase64: data.fileBase64,
+          downloadUrl: data.downloadUrl,
           iterations: data.iterations || 1,
           metTarget: data.metTarget,
           message: data.message
@@ -113,17 +129,22 @@ export default function UploadUI() {
     }
   };
 
-  const handleCompress = async () => {
+  const handleCompress = async (options?: { forceAggressive?: boolean }) => {
     if (!file) return;
 
     setIsCompressing(true);
     setJobProgress(0);
-    setJobStatusText('Starting job...');
+    setJobStatusText(options?.forceAggressive ? 'Re-optimizing with aggressive compression...' : 'Starting compression job...');
+    setShowPreview(false);
     setResult(null);
 
     const formData = new FormData();
     formData.append('file', file);
     formData.append('mode', mode);
+    
+    if (options?.forceAggressive) {
+      formData.append('forceAggressive', 'true');
+    }
     
     if (session?.user?.email) {
       formData.append('userEmail', session.user.email);
@@ -162,63 +183,166 @@ export default function UploadUI() {
     }
   };
 
+  // Results State
   if (result) {
+    const savedBytes = Math.max(0, result.originalSize - result.achievedSize);
+    const savedPercentage = result.originalSize > 0 
+      ? Math.round((savedBytes / result.originalSize) * 100) 
+      : 0;
+    const downloadHref = result.downloadUrl 
+      ? `${BACKEND_URL}${result.downloadUrl}` 
+      : result.fileBase64;
+    const previewHref = result.downloadUrl 
+      ? `${BACKEND_URL}${result.downloadUrl}?preview=true` 
+      : result.fileBase64;
+
     return (
-      <div className={`glass-panel ${styles.resultPanel}`}>
-        {result.metTarget === false ? (
-          <div className={styles.warningIcon} style={{ background: 'var(--accent-pink)', borderRadius: '50%', width: '48px', height: '48px', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 1rem', color: 'white' }}>
-            <svg fill="none" stroke="currentColor" width="24" height="24" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path></svg>
-          </div>
-        ) : (
-          <div className={styles.successIcon}>
-            <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
-          </div>
-        )}
-        
-        <h2>{result.metTarget === false ? 'Closest Match Reached' : 'Compression Complete!'}</h2>
-        
-        {result.metTarget === false && result.message && (
-          <p style={{ color: 'var(--text-secondary)', textAlign: 'center', marginBottom: '1.5rem', fontSize: '0.9rem', maxWidth: '400px', margin: '0 auto 1.5rem' }}>
-            {result.message}
+      <div className={`${styles.cardPanel} ${styles.resultPanel}`} id="results">
+        <div className={styles.resultHeader}>
+          {result.metTarget === false ? (
+            <div className={styles.warningBadge}>
+              <AlertCircle size={20} />
+              <span>Closest Feasible Match</span>
+            </div>
+          ) : (
+            <div className={styles.successBadge}>
+              <CheckCircle2 size={20} />
+              <span>Compression Complete</span>
+            </div>
+          )}
+
+          <h2 className={styles.resultTitle}>
+            {result.metTarget === false 
+              ? 'Target Boundary Reached' 
+              : 'Your PDF is Ready to Download'}
+          </h2>
+
+          <p className={styles.resultSubtitle}>
+            {result.metTarget === false && result.message ? (
+              result.message
+            ) : (
+              `Optimized in ${result.iterations} ${result.iterations === 1 ? 'pass' : 'passes'} without sacrificing readability.`
+            )}
           </p>
+        </div>
+
+        {/* Target not met fallback banner with aggressive override */}
+        {result.metTarget === false && (
+          <div className={styles.relaxBanner}>
+            <div className={styles.relaxBannerText}>
+              <strong>Need to force the file under your limit?</strong>
+              <p>Allow aggressive downsampling beyond standard readable DPI floors to squeeze the file down to your target.</p>
+            </div>
+            <button 
+              type="button"
+              className="btn-primary" 
+              onClick={() => handleCompress({ forceAggressive: true })}
+              style={{ padding: '8px 16px', fontSize: '0.875rem', backgroundColor: '#92400E' }}
+            >
+              <Zap size={15} />
+              <span>Compress Further Anyway</span>
+            </button>
+          </div>
         )}
-        
-        <div className={styles.statsGrid} style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}>
+
+        {/* Compression Statistics */}
+        <div className={styles.statsGrid}>
           <div className={styles.statCard}>
+            <span className={styles.statLabel}>Original Size</span>
             <div className={styles.statValue}>{formatBytes(result.originalSize)}</div>
-            <div className={styles.statLabel}>Original Size</div>
           </div>
+
           <div className={styles.statCard}>
-            <div className={styles.statValue}>{formatBytes(result.achievedSize)}</div>
-            <div className={styles.statLabel}>New Size</div>
+            <span className={styles.statLabel}>Compressed Size</span>
+            <div className={`${styles.statValue} ${styles.statValueHighlight}`}>
+              {formatBytes(result.achievedSize)}
+            </div>
           </div>
+
           <div className={styles.statCard}>
+            <span className={styles.statLabel}>Space Saved</span>
+            <div className={styles.statValue}>
+              {formatBytes(savedBytes)}
+              <span className={styles.savedPill}>-{savedPercentage}%</span>
+            </div>
+          </div>
+
+          <div className={styles.statCard}>
+            <span className={styles.statLabel}>Iterations</span>
             <div className={styles.statValue}>{result.iterations}</div>
-            <div className={styles.statLabel}>Iterations</div>
           </div>
         </div>
 
-        <div style={{ display: 'flex', gap: '1rem', justifyContent: 'center' }}>
-          <a className="btn-primary" href={result.fileBase64} download={`compressed_${file?.name || 'document'}`} style={{ display: 'inline-block', color: 'white', textDecoration: 'none' }}>
-            Download File
+        {/* Action Buttons */}
+        <div className={styles.resultActions}>
+          <a 
+            className="btn-primary" 
+            href={downloadHref} 
+            download={`compressed_${file?.name || 'document.pdf'}`}
+            style={{ textDecoration: 'none' }}
+          >
+            <Download size={18} />
+            <span>Download Compressed PDF</span>
           </a>
-          <button className="btn-secondary" onClick={() => { setFile(null); setResult(null); }}>
-            Compress Another
+
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={() => setShowPreview(!showPreview)}
+            aria-expanded={showPreview}
+          >
+            {showPreview ? <EyeOff size={16} /> : <Eye size={16} />}
+            <span>{showPreview ? 'Hide Preview' : 'Preview Document'}</span>
+          </button>
+
+          <button 
+            className="btn-secondary" 
+            onClick={() => { setFile(null); setResult(null); setShowPreview(false); }}
+            type="button"
+          >
+            <RefreshCw size={17} />
+            <span>Compress Another File</span>
           </button>
         </div>
+
+        {/* Document Quality Preview Frame */}
+        {showPreview && (
+          <div className={styles.previewContainer}>
+            <div className={styles.previewHeader}>
+              <span className={styles.previewTitle}>Visual Quality Check</span>
+              <span className={styles.previewHint}>Inspect document pages and resolution directly before saving</span>
+            </div>
+            <div className={styles.previewFrameWrapper}>
+              <iframe
+                src={previewHref}
+                className={styles.previewFrame}
+                title="Compressed Document Preview"
+              />
+            </div>
+          </div>
+        )}
       </div>
     );
   }
 
+  // Upload & Configuration State
   return (
-    <div className="glass-panel">
+    <div className={styles.cardPanel}>
       {!file ? (
         <div 
-          className={`${styles.uploadArea} ${isDragging ? styles.active : ''}`}
+          className={`${styles.uploadArea} ${isDragging ? styles.uploadAreaActive : ''}`}
           onDragOver={handleDragOver}
           onDragLeave={handleDragLeave}
           onDrop={handleDrop}
           onClick={() => fileInputRef.current?.click()}
+          role="button"
+          tabIndex={0}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              fileInputRef.current?.click();
+            }
+          }}
+          aria-label="Upload PDF by clicking or dropping file here"
         >
           <input 
             type="file" 
@@ -226,116 +350,261 @@ export default function UploadUI() {
             onChange={handleFileSelect} 
             accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.jpg,.jpeg,.png"
             style={{ display: 'none' }}
+            id="file-upload-input"
           />
-          <svg className={styles.uploadIcon} fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"></path></svg>
-          <div className={styles.uploadText}>Click or drag to upload a document</div>
-          <div className={styles.uploadSubtext}>Maximum file size: 50MB</div>
+
+          <div className={styles.uploadIconContainer}>
+            <UploadCloud size={32} className={styles.uploadIcon} />
+          </div>
+
+          <div className={styles.uploadTextContainer}>
+            <h3 className={styles.uploadTitle}>Choose a PDF or drag and drop</h3>
+            <p className={styles.uploadDescription}>
+              Standard PDFs up to 50 MB supported. Optimization runs in seconds.
+            </p>
+          </div>
+
+          <div className={styles.uploadButtonGroup}>
+            <button 
+              type="button" 
+              className="btn-secondary"
+              onClick={(e) => {
+                e.stopPropagation();
+                fileInputRef.current?.click();
+              }}
+            >
+              Choose PDF
+            </button>
+          </div>
         </div>
       ) : (
-        <div className={styles.configPanel}>
-          <div className={styles.fileCard}>
-            <div className={styles.fileInfo}>
-              <svg className={styles.fileIcon} width="24" height="24" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"></path></svg>
-              <div>
-                <div className={styles.fileName}>{file.name}</div>
-                <div className={styles.fileSize}>{formatBytes(file.size)}</div>
+        <div className={styles.configContainer}>
+          {/* Selected File Card */}
+          <div className={styles.selectedFileCard}>
+            <div className={styles.selectedFileInfo}>
+              <div className={styles.fileIconBadge}>
+                <FileText size={20} />
+              </div>
+              <div className={styles.fileDetails}>
+                <span className={styles.selectedFileName} title={file.name}>{file.name}</span>
+                <span className={styles.selectedFileSize}>{formatBytes(file.size)}</span>
               </div>
             </div>
-            <button className={styles.removeBtn} onClick={() => setFile(null)}>
-              <svg width="20" height="20" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12"></path></svg>
+
+            <button 
+              className={styles.removeFileBtn} 
+              onClick={() => setFile(null)}
+              aria-label="Remove selected file"
+              type="button"
+              title="Remove file"
+            >
+              <X size={18} />
             </button>
           </div>
 
-          <div className={styles.tabs}>
-            <button className={`${styles.tab} ${mode === 'target_size' ? styles.active : ''}`} onClick={() => setMode('target_size')}>Target Size</button>
-            <button className={`${styles.tab} ${mode === 'target_quality' ? styles.active : ''}`} onClick={() => setMode('target_quality')}>Target Quality</button>
-            <button className={`${styles.tab} ${mode === 'manual' ? styles.active : ''}`} onClick={() => setMode('manual')}>Manual</button>
+          {/* Mode Tabs */}
+          <div className={styles.modeTabs} role="tablist" aria-label="Compression Modes">
+            <button 
+              className={`${styles.modeTab} ${mode === 'target_size' ? styles.modeTabActive : ''}`} 
+              onClick={() => setMode('target_size')}
+              type="button"
+              role="tab"
+              aria-selected={mode === 'target_size'}
+            >
+              Target Size
+            </button>
+            <button 
+              className={`${styles.modeTab} ${mode === 'target_quality' ? styles.modeTabActive : ''}`} 
+              onClick={() => setMode('target_quality')}
+              type="button"
+              role="tab"
+              aria-selected={mode === 'target_quality'}
+            >
+              Target Quality
+            </button>
+            <button 
+              className={`${styles.modeTab} ${mode === 'manual' ? styles.modeTabActive : ''}`} 
+              onClick={() => setMode('manual')}
+              type="button"
+              role="tab"
+              aria-selected={mode === 'manual'}
+            >
+              Manual Settings
+            </button>
           </div>
 
+          {/* Target Size Settings */}
           {mode === 'target_size' && (
-            <div className={styles.configSection}>
-              <div className={styles.settingGroup}>
-                <label className={styles.settingLabel}>Maximum Output Size</label>
-                <div className="flex-center" style={{ gap: '1rem' }}>
-                  <input type="number" className="input-field" value={targetSize} onChange={e => setTargetSize(e.target.value)} min="0.1" step="0.1" />
-                  <select className="input-field" style={{ width: '100px' }} value={sizeUnit} onChange={e => setSizeUnit(e.target.value)}>
+            <div className={styles.settingsSection}>
+              <div className={styles.settingField}>
+                <div className={styles.settingLabelRow}>
+                  <label htmlFor="target-size-input" className={styles.fieldLabel}>
+                    Maximum Desired File Size
+                  </label>
+                  <span className={styles.fieldHint}>
+                    Target output floor
+                  </span>
+                </div>
+
+                <div className={styles.sizeInputGroup}>
+                  <input 
+                    id="target-size-input"
+                    type="number" 
+                    className="input-field" 
+                    value={targetSize} 
+                    onChange={e => setTargetSize(e.target.value)} 
+                    min="0.1" 
+                    step="0.1"
+                    placeholder="2.0"
+                    style={{ flex: 1 }}
+                  />
+                  <select 
+                    className="input-field" 
+                    style={{ width: '100px' }} 
+                    value={sizeUnit} 
+                    onChange={e => setSizeUnit(e.target.value)}
+                    aria-label="File size unit"
+                  >
                     <option value="MB">MB</option>
                     <option value="KB">KB</option>
                   </select>
                 </div>
+
+                <p className={styles.fieldExplanation}>
+                  Pressora will run iterative binary-search passes on the server to converge to the smallest compression necessary to hit your target.
+                </p>
               </div>
             </div>
           )}
 
+          {/* Target Quality Settings */}
           {mode === 'target_quality' && (
-            <div className={styles.configSection}>
-              <div className={styles.settingGroup}>
-                <label className={styles.settingLabel}>
-                  <span>Minimum Image Quality (DPI)</span>
-                  <span className={styles.settingValue}>{targetDpi} DPI</span>
-                </label>
-                <input type="range" min="72" max="300" value={targetDpi} onChange={e => setTargetDpi(e.target.value)} />
+            <div className={styles.settingsSection}>
+              <div className={styles.settingField}>
+                <div className={styles.settingLabelRow}>
+                  <label htmlFor="dpi-slider" className={styles.fieldLabel}>
+                    Minimum Image Quality (DPI)
+                  </label>
+                  <span className={styles.fieldValueBadge}>{targetDpi} DPI</span>
+                </div>
+
+                <input 
+                  id="dpi-slider"
+                  type="range" 
+                  min="72" 
+                  max="300" 
+                  value={targetDpi} 
+                  onChange={e => setTargetDpi(e.target.value)} 
+                  className={styles.rangeSlider}
+                />
+
+                <div className={styles.sliderLabels}>
+                  <span>72 DPI (Web)</span>
+                  <span>150 DPI (Balanced)</span>
+                  <span>300 DPI (Print)</span>
+                </div>
               </div>
             </div>
           )}
 
+          {/* Manual Settings */}
           {mode === 'manual' && (
-            <div className={styles.configSection}>
-              <div className={styles.settingGroup}>
-                <label className={styles.settingLabel}>
-                  <span>Image DPI</span>
-                  <span className={styles.settingValue}>{targetDpi} DPI</span>
-                </label>
-                <input type="range" min="72" max="300" value={targetDpi} onChange={e => setTargetDpi(e.target.value)} />
+            <div className={styles.settingsSection}>
+              <div className={styles.settingField}>
+                <div className={styles.settingLabelRow}>
+                  <label htmlFor="manual-dpi-slider" className={styles.fieldLabel}>
+                    Image DPI
+                  </label>
+                  <span className={styles.fieldValueBadge}>{targetDpi} DPI</span>
+                </div>
+                <input 
+                  id="manual-dpi-slider"
+                  type="range" 
+                  min="72" 
+                  max="300" 
+                  value={targetDpi} 
+                  onChange={e => setTargetDpi(e.target.value)} 
+                  className={styles.rangeSlider}
+                />
               </div>
               
-              <div className={styles.settingGroup}>
-                <label className={styles.settingLabel}>
-                  <span>JPEG Quality</span>
-                  <span className={styles.settingValue}>{jpegQuality}%</span>
-                </label>
-                <input type="range" min="10" max="100" value={jpegQuality} onChange={e => setJpegQuality(e.target.value)} />
+              <div className={styles.settingField}>
+                <div className={styles.settingLabelRow}>
+                  <label htmlFor="jpeg-quality-slider" className={styles.fieldLabel}>
+                    JPEG Re-encode Quality
+                  </label>
+                  <span className={styles.fieldValueBadge}>{jpegQuality}%</span>
+                </div>
+                <input 
+                  id="jpeg-quality-slider"
+                  type="range" 
+                  min="10" 
+                  max="100" 
+                  value={jpegQuality} 
+                  onChange={e => setJpegQuality(e.target.value)} 
+                  className={styles.rangeSlider}
+                />
               </div>
 
-              <div className={styles.settingGroup} style={{ flexDirection: 'row', gap: '2rem', marginTop: '1rem' }}>
+              <div className={styles.checkboxRow}>
                 {file?.type === 'application/pdf' && (
-                  <label className={styles.toggle}>
-                    <input type="checkbox" className={styles.toggleInput} checked={subsetFonts} onChange={e => setSubsetFonts(e.target.checked)} />
-                    Subset Fonts
+                  <label className={styles.customCheckboxLabel}>
+                    <input 
+                      type="checkbox" 
+                      className={styles.checkboxInput} 
+                      checked={subsetFonts} 
+                      onChange={e => setSubsetFonts(e.target.checked)} 
+                    />
+                    <span>Subset Embedded Fonts</span>
                   </label>
                 )}
-                <label className={styles.toggle}>
-                  <input type="checkbox" className={styles.toggleInput} checked={stripMetadata} onChange={e => setStripMetadata(e.target.checked)} />
-                  Strip Metadata
+
+                <label className={styles.customCheckboxLabel}>
+                  <input 
+                    type="checkbox" 
+                    className={styles.checkboxInput} 
+                    checked={stripMetadata} 
+                    onChange={e => setStripMetadata(e.target.checked)} 
+                  />
+                  <span>Strip Redundant Metadata</span>
                 </label>
               </div>
             </div>
           )}
 
-          <div className={styles.actionArea}>
+          {/* Action / Progress Area */}
+          <div className={styles.actionContainer}>
             {isCompressing ? (
-              <div style={{ width: '100%', textAlign: 'center' }}>
-                <div style={{ marginBottom: '0.5rem', fontSize: '0.9rem', color: 'var(--text-secondary)' }}>
-                  {jobStatusText}
+              <div className={styles.progressBox}>
+                <div className={styles.progressHeader}>
+                  <span className={styles.progressStatusText}>
+                    {jobStatusText || 'Compressing document...'}
+                  </span>
+                  <span className={styles.progressPercentage}>
+                    {Math.round(jobProgress)}%
+                  </span>
                 </div>
-                <div style={{ 
-                  width: '100%', 
-                  height: '8px', 
-                  backgroundColor: 'rgba(255,255,255,0.1)', 
-                  borderRadius: '4px',
-                  overflow: 'hidden'
-                }}>
-                  <div style={{ 
-                    width: `${jobProgress}%`, 
-                    height: '100%', 
-                    background: 'linear-gradient(to right, #06b6d4, #ec4899)',
-                    transition: 'width 0.3s ease'
-                  }} />
+
+                <div className={styles.progressBarTrack} role="progressbar" aria-valuenow={jobProgress} aria-valuemin={0} aria-valuemax={100}>
+                  <div 
+                    className={styles.progressBarFill} 
+                    style={{ width: `${Math.max(5, jobProgress)}%` }} 
+                  />
                 </div>
+                
+                <p className={styles.progressSubtext}>
+                  Optimizing streams and recompressing images. Please wait a moment.
+                </p>
               </div>
             ) : (
-              <button className="btn-primary" onClick={handleCompress} style={{ width: '100%' }}>
-                Compress Document
+              <button 
+                className="btn-primary" 
+                onClick={() => handleCompress()} 
+                style={{ width: '100%', padding: '12px 24px', fontSize: '1rem' }}
+                type="button"
+              >
+                <span>Compress PDF</span>
+                <ArrowRight size={17} />
               </button>
             )}
           </div>

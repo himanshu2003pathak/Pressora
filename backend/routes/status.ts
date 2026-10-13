@@ -21,6 +21,7 @@ export function getJobStatus(req: Request, res: Response) {
     originalSize: job.originalSize,
     achievedSize: job.achievedSize,
     fileBase64: job.fileBase64,
+    downloadUrl: job.downloadUrl || `/api/compress/${job.id}/download`,
     error: job.error,
     metTarget: job.metTarget,
     message: job.message,
